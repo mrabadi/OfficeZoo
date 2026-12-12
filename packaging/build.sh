@@ -15,9 +15,22 @@ for source in "$root"/officezoo/*.py "$root"/officezoo/*.json "$root/officezoo/v
     install -m 0644 "$source" "$package/usr/lib/officezoo/officezoo/"
 done
 
-install -D -m 0755 "$root/packaging/officezoo" "$package/usr/bin/officezoo"
-install -D -m 0644 "$root/packaging/com.github.mrabadi.OfficeZoo.desktop" \
-    "$package/usr/share/applications/com.github.mrabadi.OfficeZoo.desktop"
+desktop="$package/usr/share/applications/com.github.mrabadi.OfficeZoo.desktop"
+install -D -m 0644 "$root/packaging/com.github.mrabadi.OfficeZoo.desktop" "$desktop"
+(
+    cd "$root"
+    python3 -B - <<'PY'
+from officezoo.core import load_catalog
+
+apps = tuple(item for item in load_catalog() if not item.is_launcher)
+print("Actions=" + "".join(f"{app.id};" for app in apps))
+for app in apps:
+    print(f"\n[Desktop Action {app.id}]")
+    print(f"Name={app.name}")
+    print(f"Exec=/usr/bin/gtk-launch {app.desktop_id}")
+    print(f"Icon={app.icon}")
+PY
+) >> "$desktop"
 install -D -m 0644 "$root/assets/officezoo.png" \
     "$package/usr/share/icons/hicolor/512x512/apps/officezoo.png"
 
@@ -28,7 +41,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: OfficeZoo <mrabadi@users.noreply.github.com>
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, apt, dpkg, ca-certificates, pkexec | policykit-1, desktop-file-utils, hicolor-icon-theme
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, libgtk-3-bin, apt, dpkg, ca-certificates, pkexec | policykit-1, desktop-file-utils, hicolor-icon-theme
 Homepage: https://github.com/mrabadi/OfficeZoo
 Description: Launcher and updater for the OfficeZoo apps
  Open the OfficeZoo desktop apps in one place and check their GitHub

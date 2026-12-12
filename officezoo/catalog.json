@@ -4,7 +4,7 @@
     "name": "OfficeZoo",
     "repo": "mrabadi/OfficeZoo",
     "package": "officezoo",
-    "desktop_id": "officezoo.desktop",
+    "desktop_id": "com.github.mrabadi.OfficeZoo.desktop",
     "icon": "officezoo",
     "is_launcher": true
   },

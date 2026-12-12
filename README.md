@@ -22,6 +22,8 @@ To install just the launcher package, download the `officezoo_*_all.deb` asset f
 
 Open **OfficeZoo** from **Show Applications** and add it to Favorites to give the suite one dock slot. OfficeZoo checks the launcher and each app for updates on startup. Use **Install OfficeZoo apps** for missing apps, or apply available updates from the launcher. Reopen OfficeZoo after updating it. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
 
+Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek, or FrogSketch directly. A regular click opens the OfficeZoo window for app status and updates.
+
 ## Apps
 
 | App | Source | Current downloads |
