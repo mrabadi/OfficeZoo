@@ -12,6 +12,7 @@
     "id": "owldocs",
     "name": "OwlDocs",
     "repo": "mrabadi/OwlDocs",
+    "branch": "main",
     "package": "owl-docs",
     "desktop_id": "owl-docs.desktop",
     "icon": "owl-docs"
@@ -20,6 +21,7 @@
     "id": "tigersheets",
     "name": "TigerSheets",
     "repo": "mrabadi/TigerSheets",
+    "branch": "main",
     "package": "tiger-sheets",
     "desktop_id": "tiger-sheets.desktop",
     "icon": "tiger-sheets",
@@ -29,6 +31,7 @@
     "id": "apetek",
     "name": "ApeTek",
     "repo": "mrabadi/ApeTek",
+    "branch": "main",
     "package": "apetek",
     "desktop_id": "apetek.desktop",
     "icon": "apetek"
@@ -37,6 +40,7 @@
     "id": "frogsketch",
     "name": "FrogSketch",
     "repo": "mrabadi/FrogSketch",
+    "branch": "master",
     "package": "frogsketch",
     "desktop_id": "frogsketch.desktop",
     "icon": "frogsketch"

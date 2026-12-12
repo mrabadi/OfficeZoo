@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .release_web import ReleaseAssets, first_feed_tag, tag_from_url
+from .release_web import BRANCH_TAG_PREFIX, ReleaseAssets, first_commit_sha, first_feed_tag, tag_from_url
 
 
 RESOURCES = files("officezoo")
@@ -39,6 +39,7 @@ class Component:
     icon: str
     is_launcher: bool = False
     allow_prerelease: bool = False
+    branch: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class Status:
     release: Release | None = None
     error: str | None = None
     action: str | None = None
+    branch_release: Release | None = None
+    branch_note: str | None = None
 
 
 def load_catalog():
@@ -144,25 +147,62 @@ class GitHub:
                     tag = first_feed_tag(response.read(2 * 1024 * 1024), component.repo)
             if tag is None:
                 raise RuntimeError("No published GitHub release was found.")
-
-            parser = ReleaseAssets(component.repo, tag)
-            with self._open(
-                f"{repository}/releases/expanded_assets/{quote(tag, safe='')}", "text/html"
-            ) as response:
-                parser.feed(response.read(2 * 1024 * 1024).decode("utf-8"))
-            parser.close()
-            release = release_asset(
-                component, {"tag_name": tag, "assets": parser.assets}, self.architecture
-            )
-            if not release.digest:
-                raise RuntimeError(f"GitHub has no public SHA-256 digest for {release.name}.")
-            with self._open(release.url, "application/octet-stream", method="HEAD") as response:
-                size = int(response.headers.get("Content-Length") or 0)
-            if size <= 0:
-                raise RuntimeError(f"GitHub did not provide a download size for {release.name}.")
-            return replace(release, size=size)
+            return self._web_release(component, tag)
         except (URLError, TimeoutError, ValueError, SyntaxError, OSError) as error:
             raise RuntimeError(f"Could not read GitHub's public release for {component.name}: {error}") from error
+
+    def _web_release(self, component, tag):
+        repository = f"https://github.com/{component.repo}"
+        parser = ReleaseAssets(component.repo, tag)
+        with self._open(
+            f"{repository}/releases/expanded_assets/{quote(tag, safe='')}", "text/html"
+        ) as response:
+            parser.feed(response.read(2 * 1024 * 1024).decode("utf-8"))
+        parser.close()
+        release = release_asset(
+            component, {"tag_name": tag, "assets": parser.assets}, self.architecture
+        )
+        if not release.digest:
+            raise RuntimeError(f"GitHub has no public SHA-256 digest for {release.name}.")
+        with self._open(release.url, "application/octet-stream", method="HEAD") as response:
+            size = int(response.headers.get("Content-Length") or 0)
+        if size <= 0:
+            raise RuntimeError(f"GitHub did not provide a download size for {release.name}.")
+        return replace(release, size=size)
+
+    def _commit_at(self, component, ref):
+        repository = f"https://github.com/{component.repo}"
+        feed_url = f"{repository}/commits/{quote(ref, safe='')}.atom"
+        with self._open(feed_url, "application/atom+xml") as response:
+            return first_commit_sha(response.read(2 * 1024 * 1024), component.repo)
+
+    def branch_latest(self, component, existing, release):
+        head = self._commit_at(component, component.branch)
+        if not head:
+            raise RuntimeError(f"GitHub did not report the {component.branch} commit.")
+
+        suffix = rf"\+officezoo\.[0-9]+\.{head[:12]}$"
+        if existing and re.search(suffix, existing):
+            return None, None
+
+        try:
+            branch_release = self._web_release(component, BRANCH_TAG_PREFIX + head)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            if release:
+                try:
+                    if self._commit_at(component, release.tag) == head:
+                        return None, None
+                except (URLError, ValueError, SyntaxError, OSError):
+                    pass
+            return None, f"Waiting for a {component.branch} build at {head[:7]}."
+
+        if not re.search(suffix, branch_release.version):
+            raise RuntimeError(f"The {component.branch} package version does not match commit {head[:7]}.")
+        if existing is None or newer(branch_release.version, existing):
+            return branch_release, None
+        return None, None
 
     def _api_latest(self, component):
         endpoint = f"/repos/{component.repo}/releases"
@@ -175,7 +215,12 @@ class GitHub:
                 releases = self._json(f"{endpoint}?per_page=100")
             except HTTPError as listings_error:
                 raise RuntimeError(f"Could not find the GitHub release list for {component.repo}.") from listings_error
-            published = [release for release in releases if release.get("published_at") and not release["draft"]]
+            published = [
+                release for release in releases
+                if release.get("published_at")
+                and not release["draft"]
+                and not release["tag_name"].startswith(BRANCH_TAG_PREFIX)
+            ]
             if not published:
                 raise RuntimeError("No published GitHub release was found.") from error
             stable = [release for release in published if not release["prerelease"]]
@@ -255,23 +300,33 @@ def newer(version, existing):
     ).returncode == 0
 
 
-def _check(component, client):
+def _check(component, client, include_branch=False):
     existing = installed_version(component)
+    status = Status(existing)
     try:
         release = client.latest(component)
+        action = None
+        if existing is None:
+            action = "install"
+        elif newer(release.version, existing):
+            action = "update"
+        status = replace(status, release=release, action=action)
     except (RuntimeError, KeyError, TypeError, AttributeError, ValueError) as error:
-        return Status(existing, error=str(error))
-    action = None
-    if existing is None:
-        action = "install"
-    elif newer(release.version, existing):
-        action = "update"
-    return Status(existing, release, action=action)
+        status = replace(status, error=str(error))
+
+    if include_branch and component.branch:
+        try:
+            branch_release, branch_note = client.branch_latest(component, existing, status.release)
+        except (RuntimeError, URLError, ValueError, SyntaxError, OSError) as error:
+            branch_release = None
+            branch_note = f"Could not check {component.branch}: {error}"
+        status = replace(status, branch_release=branch_release, branch_note=branch_note)
+    return status
 
 
-def check_all(catalog, client):
+def check_all(catalog, client, include_branch=False):
     with ThreadPoolExecutor(max_workers=6) as pool:
-        checks = pool.map(lambda component: _check(component, client), catalog)
+        checks = pool.map(lambda component: _check(component, client, include_branch), catalog)
         return {component.id: status for component, status in zip(catalog, checks)}
 
 
@@ -323,7 +378,7 @@ def _download_package(component, release, client, directory, report):
     return str(destination)
 
 
-def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False):
+def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False, branch=False):
     progress_lock = Lock()
 
     def report(message):
@@ -337,12 +392,23 @@ def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False)
         known = {component.id for component in components}
         raise RuntimeError(f"Unknown OfficeZoo component(s): {', '.join(sorted(ids - known))}.")
 
-    report("Checking GitHub releases…")
-    statuses = check_all(components, client)
-    errors = [f"{item.name}: {statuses[item.id].error}" for item in components if statuses[item.id].error]
+    if branch and any(not item.branch for item in components):
+        raise RuntimeError("Only OfficeZoo apps with a configured GitHub branch support branch builds.")
+
+    report("Checking GitHub branches…" if branch else "Checking GitHub releases…")
+    statuses = check_all(components, client, include_branch=True) if branch else check_all(components, client)
+    errors = []
+    pending = []
+    for item in components:
+        status = statuses[item.id]
+        error = status.branch_note if branch else status.error
+        release = status.branch_release if branch else status.release if status.action else None
+        if error:
+            errors.append(f"{item.name}: {error}")
+        elif release:
+            pending.append((item, release))
     if errors:
         raise RuntimeError("\n".join(errors))
-    pending = [(item, statuses[item.id].release) for item in components if statuses[item.id].action]
     if not pending:
         return
 

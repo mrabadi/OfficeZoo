@@ -1,14 +1,16 @@
+from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
 import unittest
 from unittest.mock import Mock, patch
 
 from officezoo.core import GitHub, Release, Status, check_all, install, load_catalog, newer, release_asset
-from officezoo.release_web import ReleaseAssets, first_feed_tag
+from officezoo.release_web import BRANCH_TAG_PREFIX, ReleaseAssets, first_feed_tag
 
 
 CATALOG = load_catalog()
 TIGER = next(item for item in CATALOG if item.id == "tigersheets")
+BRANCH_HEAD = "0123456789abcdef0123456789abcdef01234567"
 
 
 def tiger_release(label="Debian version: 0.3.0~dev.4"):
@@ -33,6 +35,14 @@ def package_release(component):
         size=32 * 1024 * 1024,
         architecture="amd64",
         digest=None,
+    )
+
+
+def tiger_branch_release():
+    version = f"1.1+officezoo.123.{BRANCH_HEAD[:12]}"
+    return replace(
+        package_release(TIGER), version=version, tag=BRANCH_TAG_PREFIX + BRANCH_HEAD,
+        name=f"{TIGER.package}_{version}_amd64.deb",
     )
 
 
@@ -82,6 +92,55 @@ class CoreTests(unittest.TestCase):
                 status = check_all((TIGER,), GitHub())[TIGER.id]
         self.assertIsNone(status.error)
         self.assertIsNone(status.action)
+
+    def test_branch_artifact_uses_full_head_tag_and_short_commit_version(self):
+        client = GitHub()
+        release = tiger_branch_release()
+        with (
+            patch.object(client, "_commit_at", return_value=BRANCH_HEAD) as commit,
+            patch.object(client, "_web_release", return_value=release) as lookup,
+        ):
+            self.assertEqual(client.branch_latest(TIGER, "1.1", None), (release, None))
+            commit.assert_called_once_with(TIGER, TIGER.branch)
+            lookup.assert_called_once_with(TIGER, BRANCH_TAG_PREFIX + BRANCH_HEAD)
+            lookup.return_value = replace(release, version="1.1+officezoo.123.aabbccddeeff")
+            with self.assertRaisesRegex(RuntimeError, "does not match commit 0123456"):
+                client.branch_latest(TIGER, "1.1", None)
+
+    def test_branch_check_skips_artifact_lookup_for_installed_head(self):
+        client = GitHub()
+        with (
+            patch.object(client, "_commit_at", return_value=BRANCH_HEAD),
+            patch.object(client, "_web_release") as lookup,
+        ):
+            result = client.branch_latest(TIGER, tiger_branch_release().version, None)
+        self.assertEqual(result, (None, None))
+        lookup.assert_not_called()
+
+    def test_explicit_branch_install_stages_head_even_when_stable_is_current(self):
+        stable = package_release(TIGER)
+        branch = tiger_branch_release()
+        client = Mock(spec=GitHub)
+        client.latest.return_value = stable
+        client.branch_latest.return_value = (branch, None)
+        with (
+            patch("officezoo.core.installed_version", return_value=stable.version),
+            patch("officezoo.core._verify_package") as verify,
+            patch("officezoo.core._install_packages") as apt,
+        ):
+            status = check_all((TIGER,), client)[TIGER.id]
+            self.assertIsNone(status.action)
+            self.assertIsNone(status.branch_release)
+            client.branch_latest.assert_not_called()
+            install((TIGER,), client, [TIGER.id], branch=True)
+
+        client.branch_latest.assert_called_once_with(TIGER, stable.version, stable)
+        client.download.assert_called_once()
+        self.assertEqual(client.download.call_args.args[0], branch)
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.args[:2], (TIGER, branch))
+        apt.assert_called_once()
+        self.assertEqual([Path(path).name for path in apt.call_args.args[0]], [branch.name])
 
     def test_install_does_not_start_when_a_release_check_failed(self):
         with patch("officezoo.core.check_all", return_value={

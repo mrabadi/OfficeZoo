@@ -24,6 +24,8 @@ Open **OfficeZoo** from **Show Applications** and add it to Favorites to give th
 
 Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek, or FrogSketch directly. A regular click opens the OfficeZoo window for app status and updates.
 
+When a tracked GitHub branch advances, OfficeZoo offers **Update from main** or **Update from master** once GitHub Actions has built the package for that exact commit. While the build is pending, you can still use the published release. Regular and bulk updates use published releases. To opt in from the terminal, run `officezoo install --branch frogsketch` (substitute the app ID as needed).
+
 ## Apps
 
 | App | Source | Current downloads |
