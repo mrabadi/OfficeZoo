@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-import zipimport
 
 from .core import GitHub, VERSION, check_all, install, load_catalog
 
@@ -16,8 +15,7 @@ def main(argv=None):
     install_parser = commands.add_parser("install", help="Install or update OfficeZoo components")
     install_parser.add_argument("components", nargs="*", help="Component IDs. Omit to install the whole suite.")
     args = parser.parse_args(argv)
-    default = "install" if isinstance(__loader__, zipimport.zipimporter) else "gui"
-    command = args.command or default
+    command = args.command or "gui"
 
     try:
         catalog = load_catalog()

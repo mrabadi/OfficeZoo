@@ -142,9 +142,9 @@ class LauncherWindow(Gtk.ApplicationWindow):
         )
         self.message.get_style_context().add_class("dim-label")
         footer.pack_start(self.message, True, True, 0)
-        self.apply_button = Gtk.Button(label="Apply available")
-        self.apply_button.set_tooltip_text("Install missing apps and apply all available updates")
-        self.apply_button.connect("clicked", lambda _button: self.install_components(self.available()))
+        self.apply_button = Gtk.Button(label="Install OfficeZoo apps")
+        self.apply_button.get_style_context().add_class("suggested-action")
+        self.apply_button.connect("clicked", self.install_batch)
         footer.pack_end(self.apply_button, False, False, 0)
 
         self.connect("key-press-event", self.on_key_press)
@@ -166,17 +166,40 @@ class LauncherWindow(Gtk.ApplicationWindow):
             return True
         return False
 
-    def available(self):
-        return tuple(
+    def batch_action(self):
+        missing = tuple(
+            component.id
+            for component in self.catalog
+            if not component.is_launcher
+            and component.id in self.states
+            and self.states[component.id].action == "install"
+        )
+        updates = tuple(
             component_id
             for component_id, state in self.states.items()
-            if state.action in ("install", "update")
+            if state.action == "update"
         )
+        if missing:
+            return "install", missing + updates
+        return "update", updates
+
+    def install_batch(self, _button):
+        _, component_ids = self.batch_action()
+        self.install_components(component_ids)
 
     def reflect(self):
         busy = self.worker is not None
         self.check_button.set_sensitive(not busy)
-        self.apply_button.set_sensitive(not busy and bool(self.available()))
+        action, available = self.batch_action()
+        self.apply_button.set_label(
+            "Install OfficeZoo apps" if action == "install" or not self.states else "Install updates"
+        )
+        self.apply_button.set_tooltip_text(
+            "Install missing apps and apply available updates"
+            if action == "install"
+            else "Apply available app and launcher updates"
+        )
+        self.apply_button.set_sensitive(not busy and bool(available))
         for component_id, row in self.rows.items():
             row.refresh(self.states.get(component_id), busy)
 
@@ -232,11 +255,15 @@ class LauncherWindow(Gtk.ApplicationWindow):
             return
 
         errors = sum(bool(state.error) for state in states.values())
-        available = len(self.available())
+        action, available = self.batch_action()
         if errors:
             self.set_message("Some releases could not be checked. See the affected apps.")
+        elif available and action == "install":
+            self.set_message(f"{len(available)} packages ready to install or update.")
         elif available:
-            self.set_message(f"{available} ready to install or update.")
+            count = len(available)
+            noun = "update" if count == 1 else "updates"
+            self.set_message(f"{count} {noun} ready to install.")
         else:
             self.set_message("You're up to date.")
 

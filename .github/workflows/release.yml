@@ -32,7 +32,10 @@ jobs:
           test "$(dpkg-deb --field "$deb" Package)" = officezoo
           test "$(dpkg-deb --field "$deb" Version)" = "$version"
           test "$(dpkg-deb --field "$deb" Architecture)" = all
-          test "$(python3 dist/install-officezoo.pyz --version)" = "OfficeZoo $version"
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          dpkg-deb --extract "$deb" "$staging"
+          test "$(cd "$staging/usr/lib/officezoo" && python3 -B -m officezoo --version)" = "OfficeZoo $version"
       - name: Publish GitHub release
         shell: bash
         env:
@@ -40,5 +43,5 @@ jobs:
         run: |
           version=$(cat officezoo/version.txt)
           gh release create "$GITHUB_REF_NAME" \
-            "dist/officezoo_${version}_all.deb" dist/install-officezoo.pyz \
+            "dist/officezoo_${version}_all.deb" \
             --verify-tag --latest --generate-notes --title "OfficeZoo $version"

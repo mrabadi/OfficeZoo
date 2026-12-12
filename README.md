@@ -2,17 +2,12 @@
 
 OfficeZoo is a Linux desktop launcher and installer for a suite of independently maintained apps. Open it from **Show Applications** and add it to Favorites to give the suite one dock slot.
 
-## Install on Ubuntu or Debian
+## Install on Ubuntu
 
-Download [the latest suite installer](https://github.com/mrabadi/OfficeZoo/releases/latest/download/install-officezoo.pyz) and run it in a terminal. The full suite currently has packages for **64-bit x86 (`amd64`)**. Use a desktop with Python 3.10 or newer and APT.
+1. Open [the latest OfficeZoo release](https://github.com/mrabadi/OfficeZoo/releases/latest) and download the `officezoo_*_all.deb` package under **Assets**. Open it with Ubuntu's software installer, or use `sudo apt install ./filename.deb` from the download folder, substituting the downloaded filename.
+2. Open **OfficeZoo** from **Show Applications**. If any apps are missing, select **Install OfficeZoo apps**. OfficeZoo downloads the latest available packages for OwlDocs, TigerSheets, ApeTek, and FrogSketch from GitHub and installs them together through APT. The full suite currently supports **64-bit x86 (`amd64`)**.
 
-```sh
-python3 ~/Downloads/install-officezoo.pyz
-```
-
-The installer checks each app's GitHub Releases page and installs OfficeZoo plus any missing or outdated apps in one APT transaction. It asks for package installation permissions when needed. If an installed version is newer than the published version, it keeps the installed version. The launcher also opens installed apps offline.
-
-OfficeZoo checks the launcher and each app on startup. Use **Check for updates** to refresh or the row and batch actions to approve installation. Reopen OfficeZoo after its own package updates. The OfficeZoo [Releases page](https://github.com/mrabadi/OfficeZoo/releases/latest) also offers the launcher-only Debian package.
+OfficeZoo checks the launcher and each app for updates on startup. Apply updates in the launcher and reopen it after updating OfficeZoo itself. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
 
 ## Apps
 
@@ -35,4 +30,4 @@ To add an app, give its repository the `officezoo` topic, add a catalog entry an
 
 ## Build and release OfficeZoo
 
-Keep the source on `master`. Run `./packaging/build.sh` to build the Debian package and suite installer into `dist/`. Run `python3 -m officezoo check` from the checkout to compare installed packages with GitHub. Bump `officezoo/version.txt`, commit it on `master`, and push a matching `v<version>` tag to publish both GitHub Release assets through the release workflow.
+Keep the source on `master`. Run `./packaging/build.sh` to build the Ubuntu .deb package into `dist/`. Run `python3 -m officezoo check` from the checkout to compare installed packages with GitHub. Bump `officezoo/version.txt`, commit it on `master`, and push a matching `v<version>` tag to publish the .deb on GitHub Releases through the release workflow.

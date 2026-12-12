@@ -9,7 +9,6 @@ staging=$(mktemp -d)
 trap 'rm -rf -- "$staging"' EXIT
 trap 'exit 1' HUP INT TERM
 package="$staging/package"
-installer="$staging/installer"
 
 install -d -m 0755 "$package/DEBIAN" "$package/usr/lib/officezoo/officezoo"
 for source in "$root"/officezoo/*.py "$root"/officezoo/*.json "$root/officezoo/version.txt"; do
@@ -39,13 +38,6 @@ EOF
 deb="officezoo_${version}_all.deb"
 dpkg-deb --root-owner-group -Zgzip --build "$package" "$staging/$deb"
 
-install -d -m 0755 "$installer"
-cp -R "$package/usr/lib/officezoo/officezoo" "$installer/"
-install -m 0644 "$root/packaging/installer-entry.py" "$installer/__main__.py"
-python3 -m zipapp "$installer" --compress --python '/usr/bin/env python3' \
-    --output "$staging/install-officezoo.pyz"
-
-test "$(python3 "$staging/install-officezoo.pyz" --version)" = "OfficeZoo $version"
 mkdir -p "$root/dist"
-mv -- "$staging/$deb" "$staging/install-officezoo.pyz" "$root/dist/"
-printf '%s\n' "$root/dist/$deb" "$root/dist/install-officezoo.pyz"
+mv -- "$staging/$deb" "$root/dist/"
+printf '%s\n' "$root/dist/$deb"
