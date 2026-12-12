@@ -1,0 +1,98 @@
+name: Build OfficeZoo branch package
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        required: true
+        type: string
+      build:
+        required: true
+        type: string
+      apt-packages:
+        default: ""
+        type: string
+      node-version:
+        default: ""
+        type: string
+      rust-version:
+        default: ""
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    concurrency:
+      group: officezoo-head-${{ github.repository }}-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: inputs.node-version != ''
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: Install build dependencies
+        shell: bash
+        env:
+          DEB_PACKAGES: ${{ inputs.apt-packages }}
+          RUST_VERSION: ${{ inputs.rust-version }}
+        run: |
+          if [[ -n "$DEB_PACKAGES" ]]; then
+            read -r -a packages <<< "$DEB_PACKAGES"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends -- "${packages[@]}"
+          fi
+          if [[ -n "$RUST_VERSION" ]]; then
+            rustup toolchain install "$RUST_VERSION" --profile minimal
+            rustup override set "$RUST_VERSION"
+          fi
+      - name: Build and test the branch
+        shell: bash
+        env:
+          BUILD_RECIPE: ${{ inputs.build }}
+        run: bash -euo pipefail -c "$BUILD_RECIPE"
+      - name: Version and verify the branch package
+        id: package
+        shell: bash
+        env:
+          EXPECTED_PACKAGE: ${{ inputs.package }}
+        run: |
+          original=officezoo-input.deb
+          test "$(dpkg-deb --field "$original" Package)" = "$EXPECTED_PACKAGE"
+          test "$(dpkg-deb --field "$original" Architecture)" = amd64
+          original_version=$(dpkg-deb --field "$original" Version)
+          version="$original_version+officezoo.$GITHUB_RUN_NUMBER.${GITHUB_SHA:0:12}"
+          dpkg --validate-version "$version"
+          dpkg --compare-versions "$version" gt "$original_version"
+
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          dpkg-deb --raw-extract "$original" "$staging"
+          sed -i "s/^Version: .*/Version: $version/" "$staging/DEBIAN/control"
+          mkdir -p officezoo-branch
+          deb="officezoo-branch/${EXPECTED_PACKAGE}_${version}_amd64.deb"
+          dpkg-deb --root-owner-group -Zgzip --build "$staging" "$deb"
+          test "$(dpkg-deb --field "$deb" Version)" = "$version"
+          printf 'path=%s\nversion=%s\n' "$deb" "$version" >> "$GITHUB_OUTPUT"
+      - name: Publish the exact commit as a GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEB_PATH: ${{ steps.package.outputs.path }}
+          DEB_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          tag="officezoo-head-$GITHUB_SHA"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > existing-release; then
+            grep -qx false existing-release
+            exit
+          fi
+          gh release create "$tag" "$DEB_PATH#Debian version: $DEB_VERSION" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "OfficeZoo branch build ${GITHUB_SHA:0:12}" \
+            --notes "Package for source commit $GITHUB_SHA on $GITHUB_REF_NAME. This branch build is optional in OfficeZoo."
