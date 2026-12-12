@@ -1,0 +1,44 @@
+[
+  {
+    "id": "officezoo",
+    "name": "OfficeZoo",
+    "repo": "mrabadi/OfficeZoo",
+    "package": "officezoo",
+    "desktop_id": "officezoo.desktop",
+    "icon": "officezoo",
+    "is_launcher": true
+  },
+  {
+    "id": "owldocs",
+    "name": "OwlDocs",
+    "repo": "mrabadi/OwlDocs",
+    "package": "owl-docs",
+    "desktop_id": "owl-docs.desktop",
+    "icon": "owl-docs"
+  },
+  {
+    "id": "tigersheets",
+    "name": "TigerSheets",
+    "repo": "mrabadi/TigerSheets",
+    "package": "tiger-sheets",
+    "desktop_id": "tiger-sheets.desktop",
+    "icon": "tiger-sheets",
+    "allow_prerelease": true
+  },
+  {
+    "id": "apetek",
+    "name": "ApeTek",
+    "repo": "mrabadi/ApeTek",
+    "package": "apetek",
+    "desktop_id": "apetek.desktop",
+    "icon": "apetek"
+  },
+  {
+    "id": "frogsketch",
+    "name": "FrogSketch",
+    "repo": "mrabadi/FrogSketch",
+    "package": "frogsketch",
+    "desktop_id": "frogsketch.desktop",
+    "icon": "frogsketch"
+  }
+]

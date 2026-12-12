@@ -1,0 +1,44 @@
+name: Release OfficeZoo
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and validate release assets
+        shell: bash
+        run: |
+          version=$(cat officezoo/version.txt)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/master
+          export SOURCE_DATE_EPOCH
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python3 -m unittest discover -s tests -v
+          ./packaging/build.sh
+          deb="dist/officezoo_${version}_all.deb"
+          test "$(dpkg-deb --field "$deb" Package)" = officezoo
+          test "$(dpkg-deb --field "$deb" Version)" = "$version"
+          test "$(dpkg-deb --field "$deb" Architecture)" = all
+          test "$(python3 dist/install-officezoo.pyz --version)" = "OfficeZoo $version"
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat officezoo/version.txt)
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/officezoo_${version}_all.deb" dist/install-officezoo.pyz \
+            --verify-tag --latest --generate-notes --title "OfficeZoo $version"

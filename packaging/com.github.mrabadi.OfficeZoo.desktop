@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OfficeZoo
+Comment=Open and update the OfficeZoo apps
+Exec=officezoo gui
+TryExec=officezoo
+Icon=officezoo
+Terminal=false
+Categories=Office;
+Keywords=OfficeZoo;Launcher;Updates;
+StartupNotify=true
+StartupWMClass=OfficeZoo
