@@ -1,13 +1,24 @@
 # OfficeZoo
 
-OfficeZoo is a Linux desktop launcher and installer for a suite of independently maintained apps. Open it from **Show Applications** and add it to Favorites to give the suite one dock slot.
-
 ## Install on Ubuntu
 
-1. Open [the latest OfficeZoo release](https://github.com/mrabadi/OfficeZoo/releases/latest) and download the `officezoo_*_all.deb` package under **Assets**. Open it with Ubuntu's software installer, or use `sudo apt install ./filename.deb` from the download folder, substituting the downloaded filename.
-2. Open **OfficeZoo** from **Show Applications**. If any apps are missing, select **Install OfficeZoo apps**. OfficeZoo downloads the latest available packages for OwlDocs, TigerSheets, ApeTek, and FrogSketch from GitHub and installs them together through APT. The full suite currently supports **64-bit x86 (`amd64`)**.
+From an existing OfficeZoo checkout on `master`, copy and paste:
 
-OfficeZoo checks the launcher and each app for updates on startup. Apply updates in the launcher and reopen it after updating OfficeZoo itself. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
+```sh
+git pull --ff-only origin master && ./install
+```
+
+For a first install, copy and paste:
+
+```sh
+git clone https://github.com/mrabadi/OfficeZoo.git && cd OfficeZoo && ./install
+```
+
+`./install` fetches the latest OfficeZoo `.deb` and the current OwlDocs, TigerSheets, ApeTek, and FrogSketch packages from GitHub. It uses APT to install the launcher and any missing or outdated apps in one transaction. The full suite currently supports **64-bit x86 (`amd64`)**. Run it in a terminal with `curl` installed and approve the administrator prompt if packages need to be installed.
+
+To install just the launcher package, download the `officezoo_*_all.deb` asset from [the latest release](https://github.com/mrabadi/OfficeZoo/releases/latest) and open it with Ubuntu's software installer.
+
+Open **OfficeZoo** from **Show Applications** and add it to Favorites to give the suite one dock slot. OfficeZoo checks the launcher and each app for updates on startup. Use **Install OfficeZoo apps** for missing apps, or apply available updates from the launcher. Reopen OfficeZoo after updating it. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
 
 ## Apps
 
