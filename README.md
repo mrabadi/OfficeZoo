@@ -20,7 +20,7 @@ git clone https://github.com/mrabadi/OfficeZoo.git && cd OfficeZoo && ./install
 
 To install just the launcher package, download the `officezoo_*_all.deb` asset from [the latest release](https://github.com/mrabadi/OfficeZoo/releases/latest) and open it with Ubuntu's software installer.
 
-Open **OfficeZoo** from **Show Applications** and add it to Favorites to give the suite one dock slot. OfficeZoo checks the launcher and each app for updates on startup. Use **Install OfficeZoo apps** for missing apps, or apply available updates from the launcher. Reopen OfficeZoo after updating it. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
+Open **OfficeZoo** from **Show Applications** and add it to Favorites to give the suite one dock slot. OfficeZoo checks the launcher and each app for updates on startup. Use **Install OfficeZoo apps** for missing apps, or apply available updates from the launcher. When the launcher itself has an update, select **Update OfficeZoo** and reopen it after installation. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
 
 Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek, or FrogSketch directly. A regular click opens the OfficeZoo window for app status and updates.
 

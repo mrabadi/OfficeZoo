@@ -1,7 +1,7 @@
 """Resolve, verify and install the OfficeZoo catalog's GitHub releases."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from importlib.resources import files
 import json
@@ -11,10 +11,12 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Event, Lock
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .release_web import ReleaseAssets, first_feed_tag, tag_from_url
 
 
 RESOURCES = files("officezoo")
@@ -45,7 +47,7 @@ class Release:
     tag: str
     name: str
     url: str
-    size: int
+    size: int | None
     architecture: str
     digest: str | None
 
@@ -82,24 +84,32 @@ def _git_url(url):
     return url
 
 
+class GitHubApiLimited(RuntimeError):
+    """The anonymous REST API refused more requests."""
+
+
 class GitHubRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, _git_url(newurl))
+        redirect = super().redirect_request(req, fp, code, msg, headers, _git_url(newurl))
+        if req.get_method() == "HEAD":
+            redirect.method = "HEAD"
+        return redirect
 
 
 class GitHub:
     def __init__(self):
         self.opener = build_opener(GitHubRedirects())
+        self._api_limited = Event()
         self.architecture = subprocess.check_output(
             ["/usr/bin/dpkg", "--print-architecture"], text=True
         ).strip()
 
-    def _open(self, url, accept):
+    def _open(self, url, accept, method=None):
         return self.opener.open(
             Request(_git_url(url), headers={
                 "Accept": accept,
                 "User-Agent": f"OfficeZoo/{VERSION}",
-            }),
+            }, method=method),
             timeout=20,
         )
 
@@ -110,13 +120,51 @@ class GitHub:
         except HTTPError as error:
             if error.code == 404:
                 raise
-            if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
-                raise RuntimeError("GitHub's release API rate limit has been reached. Try again after it resets.") from error
+            if error.code in (403, 429):
+                raise GitHubApiLimited("GitHub limited anonymous API access.") from error
             raise RuntimeError(f"GitHub returned HTTP {error.code} while checking releases.") from error
         except (URLError, TimeoutError, ValueError, OSError) as error:
             raise RuntimeError(f"Could not read GitHub release information: {error}") from error
 
     def latest(self, component):
+        if not self._api_limited.is_set():
+            try:
+                return self._api_latest(component)
+            except GitHubApiLimited:
+                self._api_limited.set()
+        return self._web_latest(component)
+
+    def _web_latest(self, component):
+        repository = f"https://github.com/{component.repo}"
+        try:
+            with self._open(f"{repository}/releases/latest", "text/html") as response:
+                tag = tag_from_url(response.geturl(), component.repo)
+            if tag is None and component.allow_prerelease:
+                with self._open(f"{repository}/releases.atom", "application/atom+xml") as response:
+                    tag = first_feed_tag(response.read(2 * 1024 * 1024), component.repo)
+            if tag is None:
+                raise RuntimeError("No published GitHub release was found.")
+
+            parser = ReleaseAssets(component.repo, tag)
+            with self._open(
+                f"{repository}/releases/expanded_assets/{quote(tag, safe='')}", "text/html"
+            ) as response:
+                parser.feed(response.read(2 * 1024 * 1024).decode("utf-8"))
+            parser.close()
+            release = release_asset(
+                component, {"tag_name": tag, "assets": parser.assets}, self.architecture
+            )
+            if not release.digest:
+                raise RuntimeError(f"GitHub has no public SHA-256 digest for {release.name}.")
+            with self._open(release.url, "application/octet-stream", method="HEAD") as response:
+                size = int(response.headers.get("Content-Length") or 0)
+            if size <= 0:
+                raise RuntimeError(f"GitHub did not provide a download size for {release.name}.")
+            return replace(release, size=size)
+        except (URLError, TimeoutError, ValueError, SyntaxError, OSError) as error:
+            raise RuntimeError(f"Could not read GitHub's public release for {component.name}: {error}") from error
+
+    def _api_latest(self, component):
         endpoint = f"/repos/{component.repo}/releases"
         try:
             data = self._json(f"{endpoint}/latest")
@@ -161,7 +209,10 @@ def release_asset(component, data, architecture):
     candidates = []
     for asset in data["assets"]:
         match = pattern.fullmatch(asset["name"])
-        if not match or asset["state"] != "uploaded" or asset["size"] <= 0:
+        if not match or asset["state"] != "uploaded":
+            continue
+        size = asset.get("size")
+        if size is not None and size <= 0:
             continue
         version, asset_arch = match.groups()
         # GitHub normalizes some characters in asset names (for example "~").
@@ -176,7 +227,7 @@ def release_asset(component, data, architecture):
         if urlsplit(url).netloc != "github.com":
             raise RuntimeError("The release does not provide a GitHub-hosted Debian package.")
         candidates.append(Release(
-            version, data["tag_name"], asset["name"], url, asset["size"],
+            version, data["tag_name"], asset["name"], url, size,
             asset_arch, asset.get("digest")
         ))
     native = [asset for asset in candidates if asset.architecture == architecture]

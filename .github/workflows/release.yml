@@ -32,9 +32,12 @@ jobs:
           test "$(dpkg-deb --field "$deb" Package)" = officezoo
           test "$(dpkg-deb --field "$deb" Version)" = "$version"
           test "$(dpkg-deb --field "$deb" Architecture)" = all
+          sha256sum "$deb" | cut -d ' ' -f 1 > "$deb.sha256"
           staging=$(mktemp -d)
           trap 'rm -rf -- "$staging"' EXIT
           dpkg-deb --extract "$deb" "$staging"
+          test -x "$staging/usr/bin/officezoo"
+          grep -Eq '^Actions=.+;$' "$staging/usr/share/applications/com.github.mrabadi.OfficeZoo.desktop"
           test "$(cd "$staging/usr/lib/officezoo" && python3 -B -m officezoo --version)" = "OfficeZoo $version"
       - name: Publish GitHub release
         shell: bash
@@ -42,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(cat officezoo/version.txt)
+          deb="dist/officezoo_${version}_all.deb"
           gh release create "$GITHUB_REF_NAME" \
-            "dist/officezoo_${version}_all.deb" \
+            "$deb" "$deb.sha256" \
             --verify-tag --latest --generate-notes --title "OfficeZoo $version"

@@ -32,6 +32,8 @@ class ComponentRow(Gtk.ListBoxRow):
         title = Gtk.Label(label=component.name, xalign=0)
         text.pack_start(title, False, False, 0)
         self.status = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.status.set_max_width_chars(48)
         self.status.get_style_context().add_class("dim-label")
         text.pack_start(self.status, False, False, 0)
 
@@ -54,6 +56,10 @@ class ComponentRow(Gtk.ListBoxRow):
             desktop_app = Gio.DesktopAppInfo.new(component.desktop_id)
             self.open_button.set_sensitive(desktop_app is not None)
 
+        error = str(state.error or "") if state is not None else ""
+        self.status.set_line_wrap(bool(error))
+        self.status.set_ellipsize(Pango.EllipsizeMode.NONE if error else Pango.EllipsizeMode.END)
+
         if state is None:
             self.status.set_text(f"Version {VERSION}" if component.is_launcher else "")
             self.status.set_tooltip_text(None)
@@ -61,9 +67,9 @@ class ComponentRow(Gtk.ListBoxRow):
             return
 
         installed = f"Installed {state.installed}" if state.installed else "Not installed"
-        if state.error:
-            label = f"{installed} · Release check failed"
-            tooltip = str(state.error)
+        if error:
+            label = f"{installed}\n{error}"
+            tooltip = error
         elif state.action == "update":
             label = f"{installed} · {state.release.version} available"
             tooltip = label
@@ -78,7 +84,12 @@ class ComponentRow(Gtk.ListBoxRow):
         self.status.set_tooltip_text(tooltip)
         actionable = state.action in ("update", "install")
         if actionable:
-            self.action_button.set_label(state.action.capitalize())
+            label = (
+                "Update OfficeZoo"
+                if component.is_launcher and state.action == "update"
+                else state.action.capitalize()
+            )
+            self.action_button.set_label(label)
         self.action_button.set_sensitive(actionable and not busy)
         self.action_button.set_visible(actionable)
 

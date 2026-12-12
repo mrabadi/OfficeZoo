@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from officezoo.core import GitHub, Release, Status, check_all, install, load_catalog, newer, release_asset
+from officezoo.release_web import ReleaseAssets, first_feed_tag
 
 
 CATALOG = load_catalog()
@@ -43,6 +44,37 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(newer(release.version, "0.3.0"))
         with self.assertRaisesRegex(RuntimeError, "no Debian package for arm64"):
             release_asset(TIGER, tiger_release(), "arm64")
+
+    def test_public_asset_metadata_preserves_debian_version_and_digest(self):
+        tag = "v0.3.0-dev.4"
+        path = f"/{TIGER.repo}/releases/download/{tag}/tiger-sheets_0.3.0.dev.4_amd64.deb"
+        digest = "sha256:" + "a" * 64
+        parser = ReleaseAssets(TIGER.repo, tag)
+        parser.feed(f"""
+            <ul>
+              <li><a href="/unrelated/project/releases/download/{tag}/other_1.0_amd64.deb">Other</a></li>
+              <li><a href="{path}"><span>Debian version: 0.3.0~dev.4</span></a>
+                <clipboard-copy value="{digest}"></clipboard-copy>
+              </li>
+            </ul>
+        """)
+        self.assertEqual(len(parser.assets), 1)
+        release = release_asset(TIGER, {"tag_name": tag, "assets": parser.assets}, "amd64")
+        self.assertEqual(release.tag, tag)
+        self.assertEqual(release.version, "0.3.0~dev.4")
+        self.assertEqual(release.digest, digest)
+        self.assertEqual(release.url, f"https://github.com{path}")
+
+    def test_release_feed_uses_first_valid_repository_link(self):
+        feed = f"""<feed xmlns="http://www.w3.org/2005/Atom">
+            <entry><link rel="alternate" href="https://example.com/{TIGER.repo}/releases/tag/v9.9"/></entry>
+            <entry><link rel="alternate" href="https://github.com/unrelated/project/releases/tag/v9.8"/></entry>
+            <entry><link rel="self" href="https://github.com/{TIGER.repo}/releases/tag/v9.7"/></entry>
+            <entry><link rel="alternate" href="https://github.com/{TIGER.repo}/releases/tag/v0.3.0-dev.4"/></entry>
+            <entry><link rel="alternate" href="https://github.com/{TIGER.repo}/releases/tag/v0.3.0-dev.3"/></entry>
+        </feed>"""
+        self.assertEqual(first_feed_tag(feed, TIGER.repo), "v0.3.0-dev.4")
+        self.assertIsNone(first_feed_tag(feed, "someone/else"))
 
     def test_release_matching_local_version_is_current(self):
         with patch("officezoo.core.installed_version", return_value="0.3.0~dev.4"):

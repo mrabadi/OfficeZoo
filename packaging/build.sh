@@ -16,6 +16,7 @@ for source in "$root"/officezoo/*.py "$root"/officezoo/*.json "$root/officezoo/v
 done
 
 desktop="$package/usr/share/applications/com.github.mrabadi.OfficeZoo.desktop"
+install -D -m 0755 "$root/packaging/officezoo" "$package/usr/bin/officezoo"
 install -D -m 0644 "$root/packaging/com.github.mrabadi.OfficeZoo.desktop" "$desktop"
 (
     cd "$root"

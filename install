@@ -11,40 +11,32 @@ download() {
 }
 
 printf '%s\n' "Fetching the latest OfficeZoo Ubuntu package…"
-download --output "$stage/release.json" \
-    https://api.github.com/repos/mrabadi/OfficeZoo/releases/latest
-
-asset=$(/usr/bin/python3 -I - "$stage/release.json" <<'PY'
-import json
+latest_url=https://github.com/mrabadi/OfficeZoo/releases/latest
+release_url=$(download --output /dev/null --write-out '%{url_effective}' "$latest_url")
+version=$(/usr/bin/python3 -I - "$release_url" <<'PY'
 import re
 import sys
 
-with open(sys.argv[1], encoding="utf-8") as stream:
-    release = json.load(stream)
-
-tag = release["tag_name"]
-if not re.fullmatch(r"v[0-9][A-Za-z0-9.+-]*", tag):
-    sys.exit("OfficeZoo's latest release has an invalid version tag.")
-version = tag[1:]
-name = f"officezoo_{version}_all.deb"
-expected_url = f"https://github.com/mrabadi/OfficeZoo/releases/download/{tag}/{name}"
-for asset in release["assets"]:
-    if asset.get("name") == name and asset.get("state") == "uploaded":
-        digest = asset.get("digest") or ""
-        if asset.get("browser_download_url") != expected_url or not re.fullmatch(
-            r"sha256:[0-9a-f]{64}", digest
-        ):
-            sys.exit("OfficeZoo's latest package is missing a valid GitHub download or checksum.")
-        print(version, expected_url, digest[len("sha256:"):])
-        break
-else:
-    sys.exit("OfficeZoo's latest release has no Ubuntu package.")
+prefix = "https://github.com/mrabadi/OfficeZoo/releases/tag/v"
+match = re.fullmatch(re.escape(prefix) + r"([0-9][A-Za-z0-9.+-]*)", sys.argv[1])
+if not match:
+    sys.exit("OfficeZoo's latest release did not redirect to a valid version tag.")
+print(match[1])
 PY
 )
-read -r version url checksum <<EOF
-$asset
-EOF
+url="https://github.com/mrabadi/OfficeZoo/releases/download/v${version}/officezoo_${version}_all.deb"
+download --max-filesize 65 --output "$stage/package.sha256" "$url.sha256"
+checksum=$(/usr/bin/python3 -I - "$stage/package.sha256" <<'PY'
+import re
+import sys
 
+with open(sys.argv[1], "rb") as stream:
+    digest = stream.read(66)
+if not re.fullmatch(rb"[0-9a-f]{64}\n?", digest):
+    sys.exit("OfficeZoo's latest release has an invalid SHA-256 checksum.")
+print(digest.decode("ascii").strip())
+PY
+)
 package="$stage/officezoo.deb"
 download --output "$package" "$url"
 if ! printf '%s  %s\n' "$checksum" "$package" | sha256sum --check --status; then
