@@ -211,20 +211,29 @@ class LauncherWindow(Gtk.ApplicationWindow):
         if self.worker is not None:
             return
 
+        def progress(message):
+            GLib.idle_add(self.show_progress, worker, message)
+
         def work():
             try:
-                value = operation()
+                value = operation(progress)
             except Exception as error:
                 GLib.idle_add(self.finish, completion, None, str(error))
             else:
                 GLib.idle_add(self.finish, completion, value, None)
 
-        self.worker = Thread(target=work, daemon=True)
+        worker = Thread(target=work, daemon=True)
+        self.worker = worker
         self.set_message(message)
         self.spinner.start()
         self.reflect()
         self._application.hold()
         self.worker.start()
+
+    def show_progress(self, worker, message):
+        if not self.closed and self.worker is worker:
+            self.set_message(message)
+        return GLib.SOURCE_REMOVE
 
     def finish(self, completion, result, error):
         self.worker = None
@@ -240,7 +249,7 @@ class LauncherWindow(Gtk.ApplicationWindow):
     def check(self, _button=None):
         self.start(
             "Checking GitHub releases…",
-            lambda: check_all(self.catalog, self.client),
+            lambda _progress: check_all(self.catalog, self.client),
             self.show_status,
         )
 
@@ -283,7 +292,9 @@ class LauncherWindow(Gtk.ApplicationWindow):
 
         self.start(
             "Installing selected packages…",
-            lambda: install(self.catalog, self.client, component_ids, elevate=True),
+            lambda progress: install(
+                self.catalog, self.client, component_ids, elevate=True, progress=progress
+            ),
             complete,
         )
 

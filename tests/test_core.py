@@ -1,7 +1,9 @@
+from pathlib import Path
+from threading import Barrier
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from officezoo.core import GitHub, Status, check_all, install, load_catalog, newer, release_asset
+from officezoo.core import GitHub, Release, Status, check_all, install, load_catalog, newer, release_asset
 
 
 CATALOG = load_catalog()
@@ -19,6 +21,18 @@ def tiger_release(label="Debian version: 0.3.0~dev.4"):
             "browser_download_url": "https://github.com/mrabadi/TigerSheets/releases/download/v0.3.0-dev.4/tiger-sheets_0.3.0.dev.4_amd64.deb",
         }],
     }
+
+
+def package_release(component):
+    return Release(
+        version="1.1",
+        tag="v1.1",
+        name=f"{component.package}_1.1_amd64.deb",
+        url="https://github.com/example/release.deb",
+        size=32 * 1024 * 1024,
+        architecture="amd64",
+        digest=None,
+    )
 
 
 class CoreTests(unittest.TestCase):
@@ -45,6 +59,78 @@ class CoreTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "TigerSheets: No release"):
                     install((TIGER,), None, [TIGER.id])
         apt.assert_not_called()
+
+    def test_streamed_install_stages_pending_packages_in_parallel(self):
+        owl = next(item for item in CATALOG if item.id == "owldocs")
+        tiger = TIGER
+        ape = next(item for item in CATALOG if item.id == "apetek")
+        owl_release, current_release, ape_release = map(package_release, (owl, tiger, ape))
+        statuses = {
+            owl.id: Status(None, release=owl_release, action="install"),
+            tiger.id: Status(current_release.version, release=current_release),
+            ape.id: Status("1.0", release=ape_release, action="update"),
+        }
+        downloads_started = Barrier(2)
+        messages = []
+        client = Mock(spec=GitHub)
+
+        def download(release, path, on_progress):
+            downloads_started.wait(timeout=3)
+            on_progress(release.size // 2)
+            path.write_bytes(b"staged")
+
+        client.download.side_effect = download
+
+        with (
+            patch("officezoo.core.check_all", return_value=statuses),
+            patch("officezoo.core._verify_package") as verify,
+            patch("officezoo.core._install_packages") as apt,
+        ):
+            def verify_order(paths, elevate, *, stream):
+                self.assertEqual([Path(path).name for path in paths], [owl_release.name, ape_release.name])
+                self.assertTrue(all(Path(path).is_file() for path in paths))
+                self.assertCountEqual(
+                    [call.args[0] for call in verify.call_args_list],
+                    [owl, ape],
+                )
+                self.assertEqual(elevate, "sudo")
+                self.assertTrue(stream)
+
+            apt.side_effect = verify_order
+            install(
+                (owl, tiger, ape),
+                client,
+                [owl.id, tiger.id, ape.id],
+                elevate="sudo",
+                progress=messages.append,
+                stream_apt=True,
+            )
+
+        apt.assert_called_once()
+        self.assertEqual(client.download.call_count, 2)
+        self.assertEqual(messages[0], "Checking GitHub releases…")
+        self.assertIn("OwlDocs: 16 of 32 MiB downloaded.", messages)
+        self.assertIn("Verified ApeTek 1.1.", messages)
+        self.assertEqual(messages[-1], "Installing 2 packages with APT…")
+        self.assertFalse(any(tiger.name in message for message in messages))
+
+    def test_install_never_calls_apt_when_staged_package_fails_validation(self):
+        release = package_release(TIGER)
+        statuses = {TIGER.id: Status(None, release=release, action="install")}
+        client = Mock(spec=GitHub)
+        messages = []
+
+        with (
+            patch("officezoo.core.check_all", return_value=statuses),
+            patch("officezoo.core._verify_package", side_effect=RuntimeError("Package metadata mismatch")),
+            patch("officezoo.core._install_packages") as apt,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Package metadata mismatch"):
+                install((TIGER,), client, [TIGER.id], progress=messages.append)
+
+        client.download.assert_called_once()
+        apt.assert_not_called()
+        self.assertFalse(any(message.startswith("Installing") for message in messages))
 
 
 if __name__ == "__main__":

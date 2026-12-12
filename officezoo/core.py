@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -133,7 +134,7 @@ class GitHub:
             data = max(stable or published, key=lambda release: release["published_at"])
         return release_asset(component, data, self.architecture)
 
-    def download(self, release, destination):
+    def download(self, release, destination, on_progress=None):
         checksum = sha256()
         received = 0
         try:
@@ -144,6 +145,8 @@ class GitHub:
                         raise RuntimeError(f"{release.name} is larger than GitHub reported.")
                     output.write(block)
                     checksum.update(block)
+                    if on_progress is not None:
+                        on_progress(received)
         except (URLError, TimeoutError, OSError) as error:
             raise RuntimeError(f"Could not download {release.name}: {error}") from error
         if received != release.size:
@@ -231,7 +234,7 @@ def _verify_package(component, release, path):
         raise RuntimeError(f"{release.name} does not match the release's package name, version and architecture.")
 
 
-def _install_packages(paths, elevate):
+def _install_packages(paths, elevate, stream=False):
     command = ["/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=30", "install", "--yes", "--", *paths]
     if os.geteuid() != 0:
         if not elevate:
@@ -242,34 +245,70 @@ def _install_packages(paths, elevate):
             raise RuntimeError(f"Could not find {helper} to authorize Debian package installation.")
         command.insert(0, executable)
     env = dict(os.environ, LC_ALL="C.UTF-8")
-    result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
+    result = subprocess.run(command, capture_output=not stream, text=True, check=False, env=env)
     if result.returncode:
-        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        lines = ((result.stderr or "").strip() or (result.stdout or "").strip()).splitlines()
         detail = "\n".join(lines[-12:]) or f"Exit code {result.returncode}."
         raise RuntimeError(f"Package installation did not finish.\n{detail}")
 
 
-def install(catalog, client, ids, elevate=True):
+def _download_package(component, release, client, directory, report):
+    mib = 1024 * 1024
+    report(f"Downloading {component.name} {release.version} ({release.size / mib:.1f} MiB)…")
+    # Keep concurrent output readable, with a few intermediate updates for large files.
+    interval = max(8 * mib, release.size // 4)
+    next_update = interval
+
+    def download_progress(received):
+        nonlocal next_update
+        if next_update <= received < release.size:
+            report(f"{component.name}: {received / mib:.0f} of {release.size / mib:.0f} MiB downloaded.")
+            next_update += interval
+
+    destination = directory / release.name
+    client.download(release, destination, on_progress=download_progress)
+    _verify_package(component, release, destination)
+    report(f"Verified {component.name} {release.version}.")
+    return str(destination)
+
+
+def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False):
+    progress_lock = Lock()
+
+    def report(message):
+        if progress is not None:
+            with progress_lock:
+                progress(message)
+
     ids = set(ids)
     components = tuple(component for component in catalog if component.id in ids)
     if len(components) != len(ids):
         known = {component.id for component in components}
         raise RuntimeError(f"Unknown OfficeZoo component(s): {', '.join(sorted(ids - known))}.")
+
+    report("Checking GitHub releases…")
     statuses = check_all(components, client)
     errors = [f"{item.name}: {statuses[item.id].error}" for item in components if statuses[item.id].error]
     if errors:
         raise RuntimeError("\n".join(errors))
+    pending = [(item, statuses[item.id].release) for item in components if statuses[item.id].action]
+    if not pending:
+        return
+
+    count = len(pending)
+    noun = "package" if count == 1 else "packages"
+    total_mib = sum(release.size for _, release in pending) / (1024 * 1024)
+    report(f"Preparing {count} {noun} ({total_mib:.1f} MiB total)…")
     with TemporaryDirectory(prefix="officezoo-") as temp:
         directory = Path(temp)
         # Allow APT's unprivileged download user to read these public packages.
         directory.chmod(0o755)
-        paths = []
-        for component in components:
-            status = statuses[component.id]
-            if status.action:
-                destination = directory / status.release.name
-                client.download(status.release, destination)
-                _verify_package(component, status.release, destination)
-                paths.append(str(destination))
-        if paths:
-            _install_packages(paths, elevate)
+
+        def stage(item):
+            component, release = item
+            return _download_package(component, release, client, directory, report)
+
+        with ThreadPoolExecutor(max_workers=min(3, count)) as pool:
+            paths = list(pool.map(stage, pending))
+        report(f"Installing {count} {noun} with APT…")
+        _install_packages(paths, elevate, stream=stream_apt)

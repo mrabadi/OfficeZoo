@@ -36,8 +36,12 @@ def main(argv=None):
             return int(any(status.error for status in statuses.values()))
 
         ids = getattr(args, "components", None) or [item.id for item in catalog]
-        print("Checking GitHub releases and preparing the selected OfficeZoo packages…", flush=True)
-        install(catalog, client, ids, elevate="sudo" if sys.stdin.isatty() else True)
+        install(
+            catalog, client, ids,
+            elevate="sudo" if sys.stdin.isatty() else True,
+            progress=lambda message: print(message, flush=True),
+            stream_apt=True,
+        )
         print("OfficeZoo packages are up to date.")
         return 0
     except (RuntimeError, OSError, ImportError) as error:

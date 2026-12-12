@@ -8,6 +8,8 @@ From an existing OfficeZoo checkout on `master`, copy and paste:
 git pull --ff-only origin master && ./install
 ```
 
+You can also run `./update` from the checkout to do both steps.
+
 For a first install, copy and paste:
 
 ```sh
