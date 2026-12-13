@@ -26,11 +26,11 @@ def tiger_release(label="Debian version: 0.3.0~dev.4"):
     }
 
 
-def package_release(component):
+def package_release(component, version="1.1"):
     return Release(
-        version="1.1",
-        tag="v1.1",
-        name=f"{component.package}_1.1_amd64.deb",
+        version=version,
+        tag=f"v{version}",
+        name=f"{component.package}_{version}_amd64.deb",
         url="https://github.com/example/release.deb",
         size=32 * 1024 * 1024,
         architecture="amd64",
@@ -87,9 +87,12 @@ class CoreTests(unittest.TestCase):
         self.assertIsNone(first_feed_tag(feed, "someone/else"))
 
     def test_release_matching_local_version_is_current(self):
-        with patch("officezoo.core.installed_version", return_value="0.3.0~dev.4"):
-            with patch.object(GitHub, "_json", return_value=tiger_release()):
-                status = check_all((TIGER,), GitHub())[TIGER.id]
+        with (
+            patch("officezoo.core.installed_version", return_value="0.3.0~dev.4"),
+            patch.object(GitHub, "_json", return_value=tiger_release()),
+            patch.object(GitHub, "branch_latest", return_value=(None, None)),
+        ):
+            status = check_all((TIGER,), GitHub())[TIGER.id]
         self.assertIsNone(status.error)
         self.assertIsNone(status.action)
 
@@ -100,47 +103,68 @@ class CoreTests(unittest.TestCase):
             patch.object(client, "_commit_at", return_value=BRANCH_HEAD) as commit,
             patch.object(client, "_web_release", return_value=release) as lookup,
         ):
-            self.assertEqual(client.branch_latest(TIGER, "1.1", None), (release, None))
+            self.assertEqual(client.branch_latest(TIGER, None), (release, None))
             commit.assert_called_once_with(TIGER, TIGER.branch)
             lookup.assert_called_once_with(TIGER, BRANCH_TAG_PREFIX + BRANCH_HEAD)
             lookup.return_value = replace(release, version="1.1+officezoo.123.aabbccddeeff")
             with self.assertRaisesRegex(RuntimeError, "does not match commit 0123456"):
-                client.branch_latest(TIGER, "1.1", None)
+                client.branch_latest(TIGER, None)
 
-    def test_branch_check_skips_artifact_lookup_for_installed_head(self):
+    def test_installed_exact_branch_is_current_even_with_higher_numbered_release(self):
         client = GitHub()
+        branch = tiger_branch_release()
         with (
+            patch.object(client, "latest", return_value=package_release(TIGER, "1.2")),
             patch.object(client, "_commit_at", return_value=BRANCH_HEAD),
-            patch.object(client, "_web_release") as lookup,
+            patch.object(client, "_web_release", return_value=branch) as lookup,
+            patch("officezoo.core.installed_version", return_value=branch.version),
         ):
-            result = client.branch_latest(TIGER, tiger_branch_release().version, None)
-        self.assertEqual(result, (None, None))
-        lookup.assert_not_called()
+            status = check_all((TIGER,), client)[TIGER.id]
+        lookup.assert_called_once_with(TIGER, BRANCH_TAG_PREFIX + BRANCH_HEAD)
+        self.assertIsNone(status.error)
+        self.assertIsNone(status.action)
+        self.assertEqual(status.release, branch)
 
-    def test_explicit_branch_install_stages_head_even_when_stable_is_current(self):
-        stable = package_release(TIGER)
+    def test_normal_update_stages_exact_branch_over_higher_numbered_release(self):
+        stable = package_release(TIGER, "1.2")
         branch = tiger_branch_release()
         client = Mock(spec=GitHub)
         client.latest.return_value = stable
         client.branch_latest.return_value = (branch, None)
+
         with (
-            patch("officezoo.core.installed_version", return_value=stable.version),
+            patch("officezoo.core.installed_version", return_value="1.1"),
             patch("officezoo.core._verify_package") as verify,
             patch("officezoo.core._install_packages") as apt,
         ):
             status = check_all((TIGER,), client)[TIGER.id]
-            self.assertIsNone(status.action)
-            self.assertIsNone(status.branch_release)
-            client.branch_latest.assert_not_called()
-            install((TIGER,), client, [TIGER.id], branch=True)
+            self.assertIsNone(status.error)
+            self.assertEqual(status.action, "update")
+            self.assertEqual(status.release, branch)
+            install((TIGER,), client, [TIGER.id])
 
-        client.branch_latest.assert_called_once_with(TIGER, stable.version, stable)
+        client.branch_latest.assert_called_with(TIGER, stable)
         client.download.assert_called_once()
         self.assertEqual(client.download.call_args.args[0], branch)
         verify.assert_called_once()
         self.assertEqual(verify.call_args.args[:2], (TIGER, branch))
         apt.assert_called_once()
         self.assertEqual([Path(path).name for path in apt.call_args.args[0]], [branch.name])
+
+    def test_normal_update_falls_back_to_numbered_release_when_branch_pending(self):
+        stable = package_release(TIGER)
+        client = Mock(spec=GitHub)
+        client.latest.return_value = stable
+        pending_note = "Waiting for the branch package."
+        client.branch_latest.return_value = (None, pending_note)
+
+        with patch("officezoo.core.installed_version", return_value="1.0"):
+            status = check_all((TIGER,), client)[TIGER.id]
+
+        self.assertIsNone(status.error)
+        self.assertEqual(status.action, "update")
+        self.assertEqual(status.release, stable)
+        self.assertEqual(status.branch_note, pending_note)
 
     def test_install_does_not_start_when_a_release_check_failed(self):
         with patch("officezoo.core.check_all", return_value={
@@ -199,7 +223,7 @@ class CoreTests(unittest.TestCase):
 
         apt.assert_called_once()
         self.assertEqual(client.download.call_count, 2)
-        self.assertEqual(messages[0], "Checking GitHub releases…")
+        self.assertEqual(messages[0], "Checking GitHub for updates…")
         self.assertIn("OwlDocs: 16 of 32 MiB downloaded.", messages)
         self.assertIn("Verified ApeTek 1.1.", messages)
         self.assertEqual(messages[-1], "Installing 2 packages with APT…")

@@ -59,7 +59,6 @@ class Status:
     release: Release | None = None
     error: str | None = None
     action: str | None = None
-    branch_release: Release | None = None
     branch_note: str | None = None
 
 
@@ -176,15 +175,12 @@ class GitHub:
         with self._open(feed_url, "application/atom+xml") as response:
             return first_commit_sha(response.read(2 * 1024 * 1024), component.repo)
 
-    def branch_latest(self, component, existing, release):
+    def branch_latest(self, component, release):
         head = self._commit_at(component, component.branch)
         if not head:
             raise RuntimeError(f"GitHub did not report the {component.branch} commit.")
 
         suffix = rf"\+officezoo\.[0-9]+\.{head[:12]}$"
-        if existing and re.search(suffix, existing):
-            return None, None
-
         try:
             branch_release = self._web_release(component, BRANCH_TAG_PREFIX + head)
         except HTTPError as error:
@@ -200,9 +196,7 @@ class GitHub:
 
         if not re.search(suffix, branch_release.version):
             raise RuntimeError(f"The {component.branch} package version does not match commit {head[:7]}.")
-        if existing is None or newer(branch_release.version, existing):
-            return branch_release, None
-        return None, None
+        return branch_release, None
 
     def _api_latest(self, component):
         endpoint = f"/repos/{component.repo}/releases"
@@ -300,33 +294,34 @@ def newer(version, existing):
     ).returncode == 0
 
 
-def _check(component, client, include_branch=False):
+def _check(component, client):
     existing = installed_version(component)
-    status = Status(existing)
+    release = error = branch_note = None
     try:
         release = client.latest(component)
-        action = None
+    except (RuntimeError, KeyError, TypeError, AttributeError, ValueError) as failure:
+        error = str(failure)
+
+    if component.branch:
+        try:
+            branch_release, branch_note = client.branch_latest(component, release)
+            if branch_release:
+                release, error = branch_release, None
+        except (RuntimeError, URLError, ValueError, SyntaxError, OSError) as failure:
+            branch_note = f"Could not check {component.branch}: {failure}"
+
+    action = None
+    if release:
         if existing is None:
             action = "install"
         elif newer(release.version, existing):
             action = "update"
-        status = replace(status, release=release, action=action)
-    except (RuntimeError, KeyError, TypeError, AttributeError, ValueError) as error:
-        status = replace(status, error=str(error))
-
-    if include_branch and component.branch:
-        try:
-            branch_release, branch_note = client.branch_latest(component, existing, status.release)
-        except (RuntimeError, URLError, ValueError, SyntaxError, OSError) as error:
-            branch_release = None
-            branch_note = f"Could not check {component.branch}: {error}"
-        status = replace(status, branch_release=branch_release, branch_note=branch_note)
-    return status
+    return Status(existing, release, error=error, action=action, branch_note=branch_note)
 
 
-def check_all(catalog, client, include_branch=False):
+def check_all(catalog, client):
     with ThreadPoolExecutor(max_workers=6) as pool:
-        checks = pool.map(lambda component: _check(component, client, include_branch), catalog)
+        checks = pool.map(lambda component: _check(component, client), catalog)
         return {component.id: status for component, status in zip(catalog, checks)}
 
 
@@ -378,7 +373,7 @@ def _download_package(component, release, client, directory, report):
     return str(destination)
 
 
-def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False, branch=False):
+def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False):
     progress_lock = Lock()
 
     def report(message):
@@ -392,23 +387,12 @@ def install(catalog, client, ids, elevate=True, progress=None, stream_apt=False,
         known = {component.id for component in components}
         raise RuntimeError(f"Unknown OfficeZoo component(s): {', '.join(sorted(ids - known))}.")
 
-    if branch and any(not item.branch for item in components):
-        raise RuntimeError("Only OfficeZoo apps with a configured GitHub branch support branch builds.")
-
-    report("Checking GitHub branches…" if branch else "Checking GitHub releases…")
-    statuses = check_all(components, client, include_branch=True) if branch else check_all(components, client)
-    errors = []
-    pending = []
-    for item in components:
-        status = statuses[item.id]
-        error = status.branch_note if branch else status.error
-        release = status.branch_release if branch else status.release if status.action else None
-        if error:
-            errors.append(f"{item.name}: {error}")
-        elif release:
-            pending.append((item, release))
+    report("Checking GitHub for updates…")
+    statuses = check_all(components, client)
+    errors = [f"{item.name}: {statuses[item.id].error}" for item in components if statuses[item.id].error]
     if errors:
         raise RuntimeError("\n".join(errors))
+    pending = [(item, statuses[item.id].release) for item in components if statuses[item.id].action]
     if not pending:
         return
 

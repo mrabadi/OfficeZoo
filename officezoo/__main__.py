@@ -11,10 +11,9 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version=f"OfficeZoo {VERSION}")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("gui", help="Open the desktop launcher")
-    commands.add_parser("check", help="Check installed packages against GitHub releases")
+    commands.add_parser("check", help="Check installed packages against available GitHub packages")
     install_parser = commands.add_parser("install", help="Install or update OfficeZoo components")
     install_parser.add_argument("components", nargs="*", help="Component IDs. Omit to install the whole suite.")
-    install_parser.add_argument("--branch", action="store_true", help="Install packages built from app default branches.")
     args = parser.parse_args(argv)
     command = args.command or "gui"
 
@@ -26,7 +25,7 @@ def main(argv=None):
 
             return run(catalog, client)
         if command == "check":
-            statuses = check_all(catalog, client, include_branch=True)
+            statuses = check_all(catalog, client)
             for item in catalog:
                 status = statuses[item.id]
                 existing = status.installed or "not installed"
@@ -34,21 +33,16 @@ def main(argv=None):
                     print(f"{item.name} ({item.id}): {existing} — {status.error}")
                 else:
                     print(f"{item.name} ({item.id}): {existing} → {status.release.version} ({status.action or 'current'})")
-                if status.branch_release:
-                    print(f"  {item.branch} build available: {status.branch_release.version}")
-                elif status.branch_note:
+                if status.branch_note:
                     print(f"  {status.branch_note}")
             return int(any(status.error for status in statuses.values()))
 
-        ids = args.components or [
-            item.id for item in catalog if not args.branch or item.branch
-        ]
+        ids = args.components or [item.id for item in catalog]
         install(
             catalog, client, ids,
             elevate="sudo" if sys.stdin.isatty() else True,
             progress=lambda message: print(message, flush=True),
             stream_apt=True,
-            branch=args.branch,
         )
         print("OfficeZoo packages are up to date.")
         return 0

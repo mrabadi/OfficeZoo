@@ -37,64 +37,30 @@ class ComponentRow(Gtk.ListBoxRow):
         self.status.get_style_context().add_class("dim-label")
         text.pack_start(self.status, False, False, 0)
 
-        buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        content.pack_start(buttons, False, False, 0)
-        release_buttons = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.END
-        )
-        buttons.pack_start(release_buttons, False, False, 0)
+        self.update_note = Gtk.Label(xalign=0, wrap=True)
+        self.update_note.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.update_note.set_max_width_chars(48)
+        self.update_note.set_no_show_all(True)
+        self.update_note.get_style_context().add_class("dim-label")
+        text.pack_start(self.update_note, False, False, 0)
 
         self.open_button = None
         if not component.is_launcher:
             self.open_button = Gtk.Button(label="Open", valign=Gtk.Align.CENTER)
             self.open_button.connect("clicked", lambda _button: window.launch(component))
-            release_buttons.pack_start(self.open_button, False, False, 0)
+            content.pack_start(self.open_button, False, False, 0)
 
         self.action_button = Gtk.Button(valign=Gtk.Align.CENTER)
         self.action_button.set_no_show_all(True)
         self.action_button.connect(
             "clicked", lambda _button: window.install_components((component.id,))
         )
-        release_buttons.pack_start(self.action_button, False, False, 0)
-
-        self.branch_status = None
-        self.branch_button = None
-        if component.branch and not component.is_launcher:
-            self.branch_status = Gtk.Label(xalign=0, wrap=True)
-            self.branch_status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.branch_status.set_max_width_chars(48)
-            self.branch_status.set_no_show_all(True)
-            self.branch_status.get_style_context().add_class("dim-label")
-            text.pack_start(self.branch_status, False, False, 0)
-
-            self.branch_button = Gtk.Button(halign=Gtk.Align.END)
-            self.branch_button.set_no_show_all(True)
-            self.branch_button.connect(
-                "clicked",
-                lambda _button: window.install_components((component.id,), branch=True),
-            )
-            buttons.pack_start(self.branch_button, False, False, 0)
-
-    def refresh_branch(self, state, busy):
-        if self.branch_button is None:
-            return
-
-        release = state.branch_release if state is not None else None
-        note = state.branch_note if state is not None else None
-        branch = self.component.branch
-        if release is not None:
-            label = f"Update from {branch}" if state.installed else f"Install {branch} build"
-            self.branch_button.set_label(label)
-            description = f"{branch} build {release.version} available"
-            self.branch_button.set_tooltip_text(description)
-            note = note or description
-        self.branch_button.set_visible(release is not None)
-        self.branch_button.set_sensitive(release is not None and not busy)
-        self.branch_status.set_text(note or "")
-        self.branch_status.set_visible(bool(note))
+        content.pack_start(self.action_button, False, False, 0)
 
     def refresh(self, state, busy):
-        self.refresh_branch(state, busy)
+        note = state.branch_note if state is not None and state.branch_note != state.error else None
+        self.update_note.set_text(note or "")
+        self.update_note.set_visible(bool(note))
         component = self.component
         if self.open_button is not None:
             desktop_app = Gio.DesktopAppInfo.new(component.desktop_id)
@@ -131,8 +97,6 @@ class ComponentRow(Gtk.ListBoxRow):
             label = state.action.capitalize()
             if component.is_launcher and state.action == "update":
                 label = "Update OfficeZoo"
-            elif self.branch_button is not None and state.branch_release:
-                label = f"{label} release"
             self.action_button.set_label(label)
         self.action_button.set_sensitive(actionable and not busy)
         self.action_button.set_visible(actionable)
@@ -304,13 +268,13 @@ class LauncherWindow(Gtk.ApplicationWindow):
     def check(self, _button=None):
         self.start(
             "Checking GitHub for updates…",
-            lambda _progress: check_all(self.catalog, self.client, include_branch=True),
+            lambda _progress: check_all(self.catalog, self.client),
             self.show_status,
         )
 
     def show_status(self, states, error=None):
         if error:
-            self.set_message("Could not check GitHub releases.", error)
+            self.set_message("Could not check for updates.", error)
             return
 
         self.states = states
@@ -321,19 +285,19 @@ class LauncherWindow(Gtk.ApplicationWindow):
         errors = sum(bool(state.error) for state in states.values())
         action, available = self.batch_action()
         if errors:
-            self.set_message("Some releases could not be checked. See the affected apps.")
+            self.set_message("Some updates could not be checked. See the affected apps.")
         elif available and action == "install":
             self.set_message(f"{len(available)} packages ready to install or update.")
         elif available:
             count = len(available)
             noun = "update" if count == 1 else "updates"
             self.set_message(f"{count} {noun} ready to install.")
-        elif any(state.branch_release for state in states.values()):
-            self.set_message("Branch builds are available.")
+        elif any(state.branch_note for state in states.values()):
+            self.set_message("No updates are ready to install.")
         else:
-            self.set_message("Published releases are up to date.")
+            self.set_message("You're up to date.")
 
-    def install_components(self, component_ids, *, branch=False):
+    def install_components(self, component_ids):
         if not component_ids:
             return
 
@@ -350,7 +314,7 @@ class LauncherWindow(Gtk.ApplicationWindow):
         self.start(
             "Installing selected packages…",
             lambda progress: install(
-                self.catalog, self.client, component_ids, elevate=True, progress=progress, branch=branch
+                self.catalog, self.client, component_ids, elevate=True, progress=progress
             ),
             complete,
         )
