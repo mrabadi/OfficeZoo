@@ -16,13 +16,13 @@ For a first install, copy and paste:
 git clone https://github.com/mrabadi/OfficeZoo.git && cd OfficeZoo && ./install
 ```
 
-`./install` fetches the latest OfficeZoo `.deb` and the current OwlDocs, TigerSheets, ApeTek, and FrogSketch packages from GitHub. It uses APT to install the launcher and any missing or outdated apps in one transaction. The full suite currently supports **64-bit x86 (`amd64`)**. Run it in a terminal with `curl` installed and approve the administrator prompt if packages need to be installed.
+`./install` fetches the latest OfficeZoo `.deb` and the current OwlDocs, TigerSheets, ApeTek, FrogSketch, and SharkBoard packages from GitHub. It uses APT to install the launcher and any missing or outdated apps in one transaction. The full suite currently supports **64-bit x86 (`amd64`)**. Run it in a terminal with `curl` installed and approve the administrator prompt if packages need to be installed.
 
 To install just the launcher package, download the `officezoo_*_all.deb` asset from [the latest release](https://github.com/mrabadi/OfficeZoo/releases/latest) and open it with Ubuntu's software installer.
 
 Open **OfficeZoo** from **Show Applications** and add it to Favorites to give the suite one dock slot. OfficeZoo checks the launcher and each app for updates on startup. Use **Install OfficeZoo apps** for missing apps, or apply available updates from the launcher. When the launcher itself has an update, select **Update OfficeZoo** and reopen it after installation. It keeps installed versions that are newer than the published versions and opens installed apps while offline.
 
-Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek, or FrogSketch directly. A regular click opens the OfficeZoo window for app status and updates.
+Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek, FrogSketch, or SharkBoard directly. A regular click opens the OfficeZoo window for app status and updates.
 
 **Update**, bulk updates, and `./update` use the package built from each app's current `main` or `master` commit. If that package is still building, OfficeZoo uses the last published release.
 
@@ -34,6 +34,7 @@ Right-click the OfficeZoo icon in the dock to open OwlDocs, TigerSheets, ApeTek,
 | TigerSheets | [Repository](https://github.com/mrabadi/TigerSheets) | [Releases, including the development build](https://github.com/mrabadi/TigerSheets/releases) |
 | ApeTek | [Repository](https://github.com/mrabadi/ApeTek) | [Latest release](https://github.com/mrabadi/ApeTek/releases/latest) |
 | FrogSketch | [Repository](https://github.com/mrabadi/FrogSketch) | [Latest release](https://github.com/mrabadi/FrogSketch/releases/latest) |
+| SharkBoard | [Repository](https://github.com/mrabadi/SharkBoard) | [Latest release](https://github.com/mrabadi/SharkBoard/releases/latest) |
 
 [Browse the OfficeZoo repositories on GitHub](https://github.com/search?q=user%3Amrabadi+topic%3Aofficezoo&type=repositories). Each app owns its development and release cadence, and the launcher resolves releases dynamically.
 

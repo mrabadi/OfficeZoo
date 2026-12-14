@@ -44,5 +44,14 @@
     "package": "frogsketch",
     "desktop_id": "frogsketch.desktop",
     "icon": "frogsketch"
+  },
+  {
+    "id": "sharkboard",
+    "name": "SharkBoard",
+    "repo": "mrabadi/SharkBoard",
+    "branch": "master",
+    "package": "sharkboard",
+    "desktop_id": "sharkboard.desktop",
+    "icon": "sharkboard"
   }
 ]
